@@ -300,7 +300,7 @@ function popup(r) {
   const d = r.detail || {};
   const rights = r.detail
     ? `인수 권리 ${d.assumedRight ?? "-"} · 대항력 임차인 ${d.assumedTenant ?? "-"} · 확인 필요 임차인 ${d.uncertainTenant ?? "-"}${d.share ? "<br><b style='color:" + css("--risky") + "'>지분 표기 있음 — 지분경매인지 확인</b>" : ""}${r.suspect ? "<br><b style='color:" + css("--risky") + "'>지분매각 의심 — 감정가가 동네 시세의 " + r.vs_appr + "%뿐. 리치고 상단 해시태그(#지분매각) 확인</b>" : ""}`
-    : "권리 미조회 (감정가 4.5억 초과)";
+    : "권리 미조회 (최저가 4.5억 초과)";
   return `<div class="pop-h">${r.address}</div>
     <span class="pop-k">${r.case} · ${r.type}</span><br>
     감정가 <b>${fmt(r.appraised)}</b> · 최저 <b>${fmt(r.lowest)}</b> (${r.ratio ?? "-"}%)<br>
@@ -313,7 +313,7 @@ function popup(r) {
 }
 
 function visible(r) {
-  return r.appraised <= state.max && state.sggs.has(r.sgg) && state.statuses.has(r.status) && state.kinds.has(kindOf(r))
+  return r.lowest <= state.max && state.sggs.has(r.sgg) && state.statuses.has(r.status) && state.kinds.has(kindOf(r))
     && (!state.zoneOnly || r.zone) && (!state.newOnly || r.new) && areaOk(shareOf(r), excOf(r))
     && walkOk(r);
 }
@@ -380,7 +380,7 @@ function render() {
   const all = DATA.rows;
   document.getElementById("stats").innerHTML = `
     <span>표시 <b>${rows.length}</b>건</span>
-    <span>4억 이하·권리 깨끗 <b>${all.filter(r => r.status === "clean" && r.appraised <= 4e8).length}</b>건</span>
+    <span>4억 이하·권리 깨끗 <b>${all.filter(r => r.status === "clean" && r.lowest <= 4e8).length}</b>건</span>
     <span>관심 구역 반경 안 <b>${all.filter(r => r.zone).length}</b>건</span>
     <span>신규 <b>${all.filter(r => r.new).length}</b>건</span>
     <span>◆ 네이버 부동산 매물 <b>${DATA.listings.filter(l => l.verdict !== "제외" && l.lat != null && (l.price || 0) <= state.max && (!state.zoneOnly || l.zone) && areaOk(lShare(l), lExc(l))).length}</b>건</span>
@@ -400,7 +400,7 @@ function buildFilters() {
   const f = document.getElementById("filters");
   const sel = document.createElement("select");
   sel.className = "chip";
-  [[3e8, "3억 이하"], [3.5e8, "3.5억 이하"], [4e8, "4억 이하"], [5e8, "5억 이하"], [1e13, "전체 가격"]].forEach(([v, t]) => {
+  [[3e8, "최저가 3억 이하"], [3.5e8, "최저가 3.5억 이하"], [4e8, "최저가 4억 이하"], [5e8, "최저가 5억 이하"], [1e13, "전체 가격"]].forEach(([v, t]) => {
     const o = document.createElement("option"); o.value = v; o.textContent = t; if (v === state.max) o.selected = true; sel.appendChild(o);
   });
   sel.addEventListener("change", () => { state.max = Number(sel.value); render(); });
