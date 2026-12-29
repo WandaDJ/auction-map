@@ -10,13 +10,13 @@
 <style>
   :root {
     --bg: #f6f5f2; --panel: #ffffff; --ink: #1d1d1b; --muted: #6b6a66; --line: #e3e1db;
-    --clean: #1f7a4d; --check: #b7791f; --risky: #c2410c; --unknown: #8a8984; --zone: #2b5fd9;
+    --clean: #1f7a4d; --check: #b7791f; --risky: #c2410c; --unknown: #8a8984; --pending: #8a8984; --zone: #2b5fd9;
     --chip: #efede8; --chip-on: #1d1d1b; --chip-on-ink: #ffffff;
   }
   @media (prefers-color-scheme: dark) {
     :root {
       --bg: #151514; --panel: #1f1f1d; --ink: #ecebe7; --muted: #a3a29d; --line: #34332f;
-      --clean: #4cc38a; --check: #e0a845; --risky: #f07a4a; --unknown: #8f8e89; --zone: #6f98ff;
+      --clean: #4cc38a; --check: #e0a845; --risky: #f07a4a; --unknown: #8f8e89; --pending: #8f8e89; --zone: #6f98ff;
       --chip: #2a2a27; --chip-on: #ecebe7; --chip-on-ink: #151514;
     }
   }
@@ -55,6 +55,7 @@
   .t-clean { color: var(--clean); background: color-mix(in srgb, var(--clean) 14%, transparent); }
   .t-check { color: var(--check); background: color-mix(in srgb, var(--check) 14%, transparent); }
   .t-risky { color: var(--risky); background: color-mix(in srgb, var(--risky) 14%, transparent); }
+  .t-pending { color: var(--pending); background: color-mix(in srgb, var(--pending) 14%, transparent); border: 1px dashed var(--pending); }
   .t-unknown { color: var(--unknown); background: color-mix(in srgb, var(--unknown) 14%, transparent); }
   .t-zone { color: var(--zone); background: color-mix(in srgb, var(--zone) 14%, transparent); }
   .t-listing { color: #7c3aed; background: color-mix(in srgb, #7c3aed 14%, transparent); }
@@ -107,8 +108,9 @@ const shareSuspect = r => r.vs_appr != null && r.vs_appr < (/아파트/.test(r.t
 DATA.rows.forEach(r => { if (shareSuspect(r)) { r.suspect = true; if (r.status === "clean") r.status = "check"; } });
 const fmt = n => n >= 1e8 ? (Math.floor(n / 1e8) + "억" + (Math.round(n % 1e8 / 1e4) ? " " + Math.round(n % 1e8 / 1e4).toLocaleString() + "만" : "")) : Math.round(n / 1e4).toLocaleString() + "만";
 const STATUS = {
-  clean:   { label: "권리 깨끗*", cls: "t-clean" },
-  check:   { label: "임차인 확인", cls: "t-check" },
+  clean:   { label: "태그·권리요약 이상 없음*", cls: "t-clean" },
+  pending: { label: "태그 미확인", cls: "t-pending" },
+  check:   { label: "확인 필요", cls: "t-check" },
   risky:   { label: "인수·지분 위험", cls: "t-risky" },
   unknown: { label: "권리 미조회", cls: "t-unknown" },
 };
@@ -122,7 +124,7 @@ const css = v => getComputedStyle(document.documentElement).getPropertyValue(v).
 const state = {
   max: 400000000,
   sggs: new Set(DATA.districts),
-  statuses: new Set(["clean", "check", "risky", "unknown"]),
+  statuses: new Set(["clean", "pending", "check", "risky", "unknown"]),
   kinds: new Set(["apt", "villa", "house", "etc"]),
   zoneOnly: false, newOnly: false, showListings: true,
   shareMin: null, shareMax: null, excMin: null, excMax: null, walkMax: null,
@@ -167,13 +169,13 @@ try { const s = JSON.parse(localStorage.getItem("auction-map-filters") || "null"
     // 새로 추가된 구는 기본으로 켜고, 예전에 직접 끈 구만 계속 끔
     state.sggs = new Set(DATA.districts.filter(g => s.sggs.includes(g) || !(s.known || ["마포구", "용산구", "서대문구", "구로구", "은평구", "영등포구"]).includes(g)));
     if (typeof s.walkMax === "number") state.walkMax = s.walkMax;
-    if (s.listTab) state.listTab = s.listTab; state.statuses = new Set(s.statuses); state.zoneOnly = s.zoneOnly;
+    if (s.listTab) state.listTab = s.listTab; state.statuses = new Set(s.statuses); if (!s.tagsV) state.statuses.add("pending"); state.zoneOnly = s.zoneOnly;
     if (Array.isArray(s.kinds)) state.kinds = new Set(s.kinds);
     ["shareMin", "shareMax", "excMin", "excMax"].forEach(k => { if (typeof s[k] === "number" && !(k.endsWith("Min") && s[k] <= 0)) state[k] = s[k]; }); } } catch (e) {}
 const persist = () => { try { localStorage.setItem("auction-map-filters", JSON.stringify({
   max: state.max, sggs: [...state.sggs], statuses: [...state.statuses], zoneOnly: state.zoneOnly,
   shareMin: state.shareMin, shareMax: state.shareMax, excMin: state.excMin, excMax: state.excMax,
-  walkMax: state.walkMax, known: DATA.districts, listTab: state.listTab, kinds: [...state.kinds] })); } catch (e) {} };
+  walkMax: state.walkMax, tagsV: 1, known: DATA.districts, listTab: state.listTab, kinds: [...state.kinds] })); } catch (e) {} };
 
 const map = L.map("map", { zoomControl: true }).setView([37.555, 126.955], 13);
 L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
@@ -301,13 +303,18 @@ function popup(r) {
   const rights = r.detail
     ? `인수 권리 ${d.assumedRight ?? "-"} · 대항력 임차인 ${d.assumedTenant ?? "-"} · 확인 필요 임차인 ${d.uncertainTenant ?? "-"}${d.share ? "<br><b style='color:" + css("--risky") + "'>지분 표기 있음 — 지분경매인지 확인</b>" : ""}${r.suspect ? "<br><b style='color:" + css("--risky") + "'>지분매각 의심 — 감정가가 동네 시세의 " + r.vs_appr + "%뿐. 리치고 상단 해시태그(#지분매각) 확인</b>" : ""}`
     : "권리 미조회 (최저가 4.5억 초과)";
+  const TAGCLR = t => /지분|선순위|유치권|법정지상권|대지권|토지별도|가처분|가등기|전세권|분묘|인수/.test(t) && !/HUG/.test(t) ? "--risky"
+    : /유찰|토지거래허가|중복사건|병합사건|개발행위/.test(t) ? "--unknown" : "--check";
+  const tagsTxt = r.tags == null ? (r.detail ? `<span class="pop-k">리치고 상단 태그 아직 못 읽음 — 리치고에서 #지분매각·#대항력있는임차인 직접 확인</span>` : "")
+    : r.tags.length ? "리치고 태그 " + r.tags.map(t => `<b style="color:${css(TAGCLR(t))}">${t}</b>`).join(" ")
+    : `<span class="pop-k">리치고 상단 태그 없음</span>`;
   return `<div class="pop-h">${r.address}</div>
     <span class="pop-k">${r.case} · ${r.type}</span><br>
     감정가 <b>${fmt(r.appraised)}</b> · 최저 <b>${fmt(r.lowest)}</b> (${r.ratio ?? "-"}%)<br>
     유찰 ${r.failures}회 · 매각기일 <b>${r.date || "미정"}</b>${walkTxt(r)}<br>${luTxt(r)}
     ${r.value_py ? `<span class="pop-k">${r.emd} 실가치(최근 3분기 실거래 전용 평당 중앙값) ${fmt(r.value_py)} → 감정가 <b>${r.vs_appr}%</b> · 최저가 <b>${r.vs_low}%</b> · <a href="./stats.html">시세 통계</a></span><br>` : ""}
     전용 ${r.bldg ?? "-"}㎡(${py1(excOf(r))}평) · 대지권 ${r.land ?? "-"}㎡(${py1(shareOf(r))}평)${r.land ? ` · 대지 평당 ${fmt(r.lowest / shareOf(r))}(최저가 기준)` : ""}${d.year ? " · " + d.year + "년" : ""}<br>
-    ${rights}<br>
+    ${rights}<br>${tagsTxt ? tagsTxt + "<br>" : ""}<span class="pop-k">*최종 확인은 법원경매정보 매각물건명세서로</span><br>
     ${r.zone ? `<span class="tag t-zone">${r.zone} 반경 안(대략)</span><br>` : ""}
     <a href="https://m.richgo.ai/auctionMobile/${r.id}" target="_blank" rel="noopener">리치고 상세 →</a>`;
 }
@@ -380,7 +387,7 @@ function render() {
   const all = DATA.rows;
   document.getElementById("stats").innerHTML = `
     <span>표시 <b>${rows.length}</b>건</span>
-    <span>4억 이하·권리 깨끗 <b>${all.filter(r => r.status === "clean" && r.lowest <= 4e8).length}</b>건</span>
+    <span>4억 이하·이상 없음 <b>${all.filter(r => r.status === "clean" && r.lowest <= 4e8).length}</b>건</span>
     <span>관심 구역 반경 안 <b>${all.filter(r => r.zone).length}</b>건</span>
     <span>신규 <b>${all.filter(r => r.new).length}</b>건</span>
     <span>◆ 네이버 부동산 매물 <b>${DATA.listings.filter(l => l.verdict !== "제외" && l.lat != null && (l.price || 0) <= state.max && (!state.zoneOnly || l.zone) && areaOk(lShare(l), lExc(l))).length}</b>건</span>
@@ -448,7 +455,7 @@ function buildFilters() {
   DATA.districts.forEach(g => { const b = chip(g, state.sggs.has(g), () => state.sggs.has(g) ? state.sggs.delete(g) : state.sggs.add(g)); b.dataset.sgg = g; f.appendChild(b); });
 }
 
-document.getElementById("meta").innerHTML = `${DATA.updated} 기준 · 리치고 진행 중 경매(주거시설) · 매일 갱신 · <a href="./stats.html">시세 통계 →</a><br><span class="dim">* 권리 깨끗 = 등기상 인수 권리·대항력 임차인 없음 기준. 지분매각은 리치고 공개 데이터에 없어, 감정가가 동네 시세의 60%(아파트)·55%(그 외) 미만이면 '지분 의심'으로 표시하고 '임차인 확인' 쪽으로 내림 — 그래도 새는 건 상세 페이지 해시태그로 확인</span>`;
+document.getElementById("meta").innerHTML = `${DATA.updated} 기준 · 리치고 진행 중 경매(주거시설) · 매일 갱신 · <a href="./stats.html">시세 통계 →</a><br><span class="dim">* 이상 없음 = 리치고 권리요약(인수 권리·대항력 임차인 0)과 상단 태그(#지분매각·#대항력있는임차인·#선순위임차권·#위반건축물 등)에 문제 표시가 없다는 뜻. 태그는 브라우저로 읽어 하루 수백 건씩 채우며, 아직 못 읽은 물건은 '태그 미확인'. 대항력 임차인+#HUG인수조건변경은 '확인 필요'. 최종 판단은 법원경매정보 매각물건명세서로</span>`;
 const missing = DATA.rows.filter(r => r.lat == null).length;
 const warns = [];
 if (!DATA.geocoding || missing) warns.push(`좌표를 못 찾은 물건 ${missing}건은 목록에만 표시돼요.`);
